@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Oẳn Tù Tì Online</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Game Oẳn Tù Tì Online</h1>
+        <div id="room-selection">
+            <button id="create-room-btn" onclick="createRoom()">Tạo phòng mới</button>
+            <div style="margin-top: 20px;">
+                <input id="room-id-input" type="text" placeholder="Nhập ID phòng">
+                <button id="join-room-btn" onclick="joinRoom()">Tham gia phòng</button>
+            </div>
+        </div>
+        <div id="game-section" style="display: none;">
+            <div id="status">Đang kết nối đến server...</div>
+            <div id="room-info" style="margin: 10px;"></div>
+            <div class="choices">
+                <button id="bao" onclick="sendChoice('bao')" disabled>
+                    <img src="/static/bao.png" alt="Bao" class="choice-icon"> Bao
+                </button>
+                <button id="bua" onclick="sendChoice('bua')" disabled>
+                    <img src="/static/bua.png" alt="Búa" class="choice-icon"> Búa
+                </button>
+                <button id="keo" onclick="sendChoice('keo')" disabled>
+                    <img src="/static/keo.png" alt="Kéo" class="choice-icon"> Kéo
+                </button>
+            </div>
+            <button id="play-again" onclick="playAgain()" style="display: none;">Chơi lại</button>
+        </div>
+    </div>
+
+    <script>
+        let ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+        const status = document.getElementById("status");
+        const roomInfo = document.getElementById("room-info");
+        const roomSelection = document.getElementById("room-selection");
+        const gameSection = document.getElementById("game-section");
+        const roomIdInput = document.getElementById("room-id-input");
+        const buttons = document.querySelectorAll(".choices button");
+        const playAgainButton = document.getElementById("play-again");
+
+        ws.onopen = function() {
+            status.innerText = "Đã kết nối! Chọn tạo phòng hoặc nhập ID phòng để chơi.";
+            roomSelection.style.display = "block";
+            gameSection.style.display = "none";
+            console.log("WebSocket connected");
+        };
+
+        ws.onmessage = function(event) {
+            console.log("Received message:", event.data);
+            try {
+                const data = JSON.parse(event.data);
+                status.innerText = data.message;
+
+                if (data.type === "room_created") {
+                    roomInfo.innerText = `ID phòng: ${data.room_id}`;
+                    roomSelection.style.display = "none";
+                    gameSection.style.display = "block";
+                } else if (data.type === "room_joined") {
+                    roomInfo.innerText = `ID phòng: ${data.room_id}`;
+                    roomSelection.style.display = "none";
+                    gameSection.style.display = "block";
+                } else if (data.type === "status") {
+                    const roomIdMatch = data.message.match(/Phòng (\w+)/);
+                    if (roomIdMatch) {
+                        roomInfo.innerText = `ID phòng: ${roomIdMatch[1]}`;
+                        if (data.message.includes("2/2 người chơi")) {
+                            roomSelection.style.display = "none";
+                            gameSection.style.display = "block";
+                            enableButtons();
+                        }
+                    }
+                } else if (data.type === "result") {
+                    disableButtons();
+                    playAgainButton.style.display = "block";
+                } else if (data.type === "error") {
+                    status.innerText = data.message;
+                    if (data.message.includes("không tồn tại") || data.message.includes("đã đủ")) {
+                        roomSelection.style.display = "block";
+                        gameSection.style.display = "none";
+                    }
+                }
+            } catch (e) {
+                console.error("Error parsing message:", e);
+                status.innerText = "Lỗi khi xử lý dữ liệu từ server!";
+            }
+        };
+
+        ws.onclose = function() {
+            status.innerText = "Mất kết nối với server! Đang thử kết nối lại...";
+            disableButtons();
+            roomSelection.style.display = "block";
+            gameSection.style.display = "none";
+            setTimeout(reconnect, 3000);
+        };
+
+        function reconnect() {
+            ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+            ws.onopen = function() {
+                status.innerText = "Đã kết nối lại! Chọn tạo phòng hoặc nhập ID phòng để chơi.";
+                roomSelection.style.display = "block";
+                gameSection.style.display = "none";
+                console.log("WebSocket reconnected");
+            };
+            ws.onmessage = ws.onmessage;
+            ws.onclose = ws.onclose;
+        }
+
+        function createRoom() {
+            if (ws.readyState !== WebSocket.OPEN) {
+                status.innerText = "WebSocket chưa kết nối! Vui lòng thử lại.";
+                console.log("WebSocket not open:", ws.readyState);
+                return;
+            }
+            roomIdInput.value = "";
+            console.log("Attempting to create room...");
+            ws.send(JSON.stringify({ action: "create_room" }));
+        }
+
+        function joinRoom() {
+            if (ws.readyState !== WebSocket.OPEN) {
+                status.innerText = "WebSocket chưa kết nối! Vui lòng thử lại.";
+                console.log("WebSocket not open:", ws.readyState);
+                return;
+            }
+            const roomId = roomIdInput.value.trim();
+            if (!roomId) {
+                status.innerText = "Vui lòng nhập ID phòng!";
+                console.log("Empty room ID");
+                return;
+            }
+            console.log("Attempting to join room:", roomId);
+            ws.send(JSON.stringify({ action: "join_room", room_id: roomId }));
+        }
+
+        function sendChoice(choice) {
+            if (ws.readyState !== WebSocket.OPEN) {
+                status.innerText = "WebSocket chưa kết nối! Vui lòng thử lại.";
+                console.log("WebSocket not open:", ws.readyState);
+                return;
+            }
+            console.log("Sending choice:", choice);
+            ws.send(JSON.stringify({ action: "play", choice: choice }));
+            status.innerText = `Bạn đã chọn: ${choice} (Đang chờ đối thủ...)`;
+            disableButtons();
+        }
+
+        function playAgain() {
+            status.innerText = "Đang chờ đối thủ chọn...";
+            enableButtons();
+            playAgainButton.style.display = "none";
+        }
+
+        function enableButtons() {
+            buttons.forEach(button => button.disabled = false);
+        }
+
+        function disableButtons() {
+            buttons.forEach(button => button.disabled = true);
+        }
+    </script>
+</body>
+</html>
